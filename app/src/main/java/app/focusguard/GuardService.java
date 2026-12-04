@@ -32,9 +32,8 @@ public final class GuardService extends AccessibilityService {
     private static final long KICK_GAP_MS = 500;
     private static final long GATE_GAP_MS = 1500;
     /**
-     * A shared link (WhatsApp etc.) opens the app straight into the Reels/Shorts player with that tab selected.
-     * If the tab is already selected within this window after the app came to the front, treat it as a link:
-     * the video may be watched (swiping on is still blocked). Tapping the tab yourself is still redirected.
+     * Fallback only (phones that do not report taps): a Reels/Shorts tab that is already selected within this
+     * window after the app came to the front is treated as opened from a shared link.
      */
     private static final long LINK_WINDOW_MS = 5000;
     private static final int MAX_ERRORS = 3;
@@ -54,7 +53,9 @@ public final class GuardService extends AccessibilityService {
     private long fgSince, periodSince;
     private final long[] used = new long[2], leftAt = new long[2], breakUntil = new long[2];
     private long nextAt, popupEnd, lastKick, lastGate, lastAct, enteredAt;
-    private boolean linkOpen;
+    private boolean linkOpen;   // feed tab reached without tapping it (shared link): one video may be watched
+    private boolean tabTapped;  // the user tapped the Reels/Shorts tab: leave it
+    private final boolean[] clicksSeen = new boolean[2]; // this phone reports bottom-bar taps for the app
     private int lastApp = -1, pageBase, errors;
     private boolean wide, receiver;
 
@@ -213,6 +214,7 @@ public final class GuardService extends AccessibilityService {
             lastApp = a;
             pageBase = 0;
         }
+        if (feeds && e.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) onClick(a, root, e.getSource());
         if (gate(a, now) != ALLOW || !feeds) return;
         if (a == IG) instagram(root, now); else youtube(root, now);
     }
@@ -232,7 +234,7 @@ public final class GuardService extends AccessibilityService {
         if (leftAt[a] != 0 && now - leftAt[a] >= breakMs[a]) used[a] = 0;
         fg = a;
         fgSince = periodSince = enteredAt = now;
-        linkOpen = false;
+        linkOpen = tabTapped = false;
         overlay.restore();
         watchAll(true);
     }
@@ -395,22 +397,39 @@ public final class GuardService extends AccessibilityService {
 
     // ---- feeds ----
 
-    /**
-     * True if the feed tab is selected and must be left. Updates linkOpen: set when the tab is already selected
-     * right after the app came to the front (opened from a link), cleared once the tab is seen unselected.
-     */
-    private boolean onFeedTab(int state, long now) {
-        if (state == Rules.SELECTED) {
-            if (now - enteredAt < LINK_WINDOW_MS) linkOpen = true;
-            return !linkOpen;
+    /** A tap in the app: remember taps on the Reels/Shorts tab. */
+    private void onClick(int a, AccessibilityNodeInfo root, AccessibilityNodeInfo src) {
+        if (root == null || src == null || !Rules.inBottomBar(root, src)) return;
+        clicksSeen[a] = true;
+        AccessibilityNodeInfo tab = a == IG
+                ? Rules.tab(root, Rules.IG, Rules.IG_REELS_TAB_ID, Rules.IG_REELS_TAB_LABEL)
+                : Rules.tab(root, Rules.YT, null, Rules.YT_SHORTS_TAB_LABEL);
+        if (tab != null && Rules.same(src, tab)) {
+            tabTapped = true;
+            linkOpen = false;
         }
-        if (state == Rules.VISIBLE) linkOpen = false;
-        return false;
+    }
+
+    /**
+     * True if the Reels/Shorts tab is selected and must be left.
+     * Only a tap on the tab is redirected. Reaching the tab any other way (a shared link, whether or not the app
+     * was already running) lets that one video play; swiping on is still blocked (linkOpen).
+     * If the phone does not report taps for this app, fall back to: selected right after the app came to the front.
+     */
+    private boolean onFeedTab(int a, int state, long now) {
+        if (state == Rules.VISIBLE) {
+            linkOpen = tabTapped = false;
+            return false;
+        }
+        if (state != Rules.SELECTED) return false;
+        if (tabTapped) return true;
+        if (clicksSeen[a] || now - enteredAt < LINK_WINDOW_MS) linkOpen = true;
+        return !linkOpen;
     }
 
     private void instagram(AccessibilityNodeInfo root, long now) {
         int tab = Rules.tabState(root, Rules.IG, Rules.IG_REELS_TAB_ID, Rules.IG_REELS_TAB_LABEL);
-        if (onFeedTab(tab, now)) {
+        if (onFeedTab(IG, tab, now)) {
             pageBase = 0;
             if (igReels && ready(now)) {
                 AccessibilityNodeInfo home = Rules.byId(root, Rules.IG, Rules.IG_HOME_TAB_ID);
@@ -425,7 +444,7 @@ public final class GuardService extends AccessibilityService {
 
     private void youtube(AccessibilityNodeInfo root, long now) {
         int tab = Rules.tabState(root, Rules.YT, null, Rules.YT_SHORTS_TAB_LABEL);
-        if (onFeedTab(tab, now)) {
+        if (onFeedTab(YT, tab, now)) {
             pageBase = 0;
             if (ytShorts && ready(now)) {
                 AccessibilityNodeInfo home = Rules.byLabel(root, Rules.YT_HOME_TAB_LABEL, true);

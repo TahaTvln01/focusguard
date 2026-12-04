@@ -72,10 +72,32 @@ final class Rules {
     /** Is the bottom tab (found by id, else by label) currently selected? */
     static final int ABSENT = -1, VISIBLE = 0, SELECTED = 1;
 
-    /** Bottom tab (found by id, else by label): ABSENT, VISIBLE (not selected) or SELECTED. */
-    static int tabState(AccessibilityNodeInfo root, String pkg, String[] ids, String[] labels) {
+    /** Bottom tab node (by id, else by label in the bottom bar), or null. */
+    static AccessibilityNodeInfo tab(AccessibilityNodeInfo root, String pkg, String[] ids, String[] labels) {
         AccessibilityNodeInfo n = ids == null ? null : byId(root, pkg, ids);
         if (n == null && labels != null) n = byLabel(root, labels, true);
+        return n;
+    }
+
+    /** True if the clicked node is in the bottom bar. */
+    static boolean inBottomBar(AccessibilityNodeInfo root, AccessibilityNodeInfo clicked) {
+        Rect rb = new Rect(), cb = new Rect();
+        root.getBoundsInScreen(rb);
+        clicked.getBoundsInScreen(cb);
+        return cb.top >= rb.top + (int) (rb.height() * BOTTOM_BAR_FROM);
+    }
+
+    /** True if the clicked node is (or contains, or is inside) the given tab. */
+    static boolean same(AccessibilityNodeInfo clicked, AccessibilityNodeInfo tab) {
+        Rect cb = new Rect(), tb = new Rect();
+        clicked.getBoundsInScreen(cb);
+        tab.getBoundsInScreen(tb);
+        return Rect.intersects(cb, tb);
+    }
+
+    /** Bottom tab (found by id, else by label): ABSENT, VISIBLE (not selected) or SELECTED. */
+    static int tabState(AccessibilityNodeInfo root, String pkg, String[] ids, String[] labels) {
+        AccessibilityNodeInfo n = tab(root, pkg, ids, labels);
         if (n == null) return ABSENT;
         if (n.isSelected()) return SELECTED;
         for (int i = 0; i < n.getChildCount(); i++) {
