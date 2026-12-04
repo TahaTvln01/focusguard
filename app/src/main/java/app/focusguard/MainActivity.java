@@ -41,7 +41,8 @@ public final class MainActivity extends Activity {
     private static final String HELP_MASTER = "Bu uygulama için FocusGuard'ı tamamen açar ya da kapatır. "
             + "Kapalıyken hiçbir kural uygulanmaz ve ekran süresi sayılmaz.";
     private static final String HELP_TAB = "Bu sekmeye girdiğinde seni hemen ana sayfaya geri gönderir. "
-            + "Mesajlar, arama ve profil etkilenmez.";
+            + "Mesajlar, arama ve profil etkilenmez.\n\n"
+            + "Sana gönderilen bir bağlantıdan (ör. WhatsApp) açılan video izlenebilir; sonrakine kaydırınca kapanır.";
     private static final String HELP_SWIPE = "Sana gönderilen ya da kendin açtığın videoyu izleyebilirsin. "
             + "Bir sonrakine kaydırdığın anda oynatıcı kapanır; böylece akışa kapılmazsın.";
     private static final String HELP_BREAK = "Uygulamayı belirlediğin süre kadar kullanınca seni ana ekrana atar ve "

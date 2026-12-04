@@ -31,6 +31,12 @@ public final class GuardService extends AccessibilityService {
     private static final long ACT_GAP_MS = 800;   // min gap between redirects
     private static final long KICK_GAP_MS = 500;
     private static final long GATE_GAP_MS = 1500;
+    /**
+     * A shared link (WhatsApp etc.) opens the app straight into the Reels/Shorts player with that tab selected.
+     * If the tab is already selected within this window after the app came to the front, treat it as a link:
+     * the video may be watched (swiping on is still blocked). Tapping the tab yourself is still redirected.
+     */
+    private static final long LINK_WINDOW_MS = 5000;
     private static final int MAX_ERRORS = 3;
 
     // settings
@@ -47,7 +53,8 @@ public final class GuardService extends AccessibilityService {
     private int fg = -1;                 // tracked app currently in the foreground
     private long fgSince, periodSince;
     private final long[] used = new long[2], leftAt = new long[2], breakUntil = new long[2];
-    private long nextAt, popupEnd, lastKick, lastGate, lastAct;
+    private long nextAt, popupEnd, lastKick, lastGate, lastAct, enteredAt;
+    private boolean linkOpen;
     private int lastApp = -1, pageBase, errors;
     private boolean wide, receiver;
 
@@ -224,7 +231,8 @@ public final class GuardService extends AccessibilityService {
         // Staying away for at least one break length starts a fresh period.
         if (leftAt[a] != 0 && now - leftAt[a] >= breakMs[a]) used[a] = 0;
         fg = a;
-        fgSince = periodSince = now;
+        fgSince = periodSince = enteredAt = now;
+        linkOpen = false;
         overlay.restore();
         watchAll(true);
     }
@@ -387,8 +395,22 @@ public final class GuardService extends AccessibilityService {
 
     // ---- feeds ----
 
+    /**
+     * True if the feed tab is selected and must be left. Updates linkOpen: set when the tab is already selected
+     * right after the app came to the front (opened from a link), cleared once the tab is seen unselected.
+     */
+    private boolean onFeedTab(int state, long now) {
+        if (state == Rules.SELECTED) {
+            if (now - enteredAt < LINK_WINDOW_MS) linkOpen = true;
+            return !linkOpen;
+        }
+        if (state == Rules.VISIBLE) linkOpen = false;
+        return false;
+    }
+
     private void instagram(AccessibilityNodeInfo root, long now) {
-        if (Rules.tabSelected(root, Rules.IG, Rules.IG_REELS_TAB_ID, Rules.IG_REELS_TAB_LABEL)) {
+        int tab = Rules.tabState(root, Rules.IG, Rules.IG_REELS_TAB_ID, Rules.IG_REELS_TAB_LABEL);
+        if (onFeedTab(tab, now)) {
             pageBase = 0;
             if (igReels && ready(now)) {
                 AccessibilityNodeInfo home = Rules.byId(root, Rules.IG, Rules.IG_HOME_TAB_ID);
@@ -397,11 +419,13 @@ public final class GuardService extends AccessibilityService {
             }
             return;
         }
-        if (igSwipe) guardPager(root, Rules.IG, Rules.IG_REEL_PAGER_ID, now); else pageBase = 0;
+        // A reel opened from a link may be watched, but never turns into a feed while Reels blocking is on.
+        if (igSwipe || (linkOpen && igReels)) guardPager(root, Rules.IG, Rules.IG_REEL_PAGER_ID, now); else pageBase = 0;
     }
 
     private void youtube(AccessibilityNodeInfo root, long now) {
-        if (Rules.tabSelected(root, Rules.YT, null, Rules.YT_SHORTS_TAB_LABEL)) {
+        int tab = Rules.tabState(root, Rules.YT, null, Rules.YT_SHORTS_TAB_LABEL);
+        if (onFeedTab(tab, now)) {
             pageBase = 0;
             if (ytShorts && ready(now)) {
                 AccessibilityNodeInfo home = Rules.byLabel(root, Rules.YT_HOME_TAB_LABEL, true);
@@ -409,7 +433,7 @@ public final class GuardService extends AccessibilityService {
             }
             return;
         }
-        if (ytSwipe) guardPager(root, Rules.YT, Rules.YT_SHORTS_PAGER_ID, now); else pageBase = 0;
+        if (ytSwipe || (linkOpen && ytShorts)) guardPager(root, Rules.YT, Rules.YT_SHORTS_PAGER_ID, now); else pageBase = 0;
     }
 
     private boolean ready(long now) {

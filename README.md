@@ -11,7 +11,7 @@ Instagram ve YouTube'daki bağımlılık yapan akışları engelleyen, zorunlu m
 5. Anahtarları, mola sürelerini ve günlük hedefi istediğin gibi ayarla.
 
 ## Özellikler
-- Reels / Shorts sekmesini kapatma, açılan videodan sonrakine kaydırmayı engelleme.
+- Reels / Shorts sekmesini kapatma, açılan videodan sonrakine kaydırmayı engelleme. Bağlantıyla (ör. WhatsApp) gelen video izlenebilir.
 - Zorunlu mola: her X kullanımda Y mola; ekranda yuvarlak sayaç (kenara yapışır, alta sürükleyince gizlenir).
 - Günlük ekran süresi halkası ve hedef: hedef aşılınca uygulama yalnızca onay cümlesiyle, en fazla 10 dk'lık izinlerle açılır.
 - "Bana bi 5 dakika ver": uygulama başına, günlük bütçe içinde o uygulamadaki tüm engelleri geçici kaldırır; istediğin an çıkabilirsin.

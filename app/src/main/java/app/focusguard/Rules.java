@@ -70,20 +70,23 @@ final class Rules {
     }
 
     /** Is the bottom tab (found by id, else by label) currently selected? */
-    static boolean tabSelected(AccessibilityNodeInfo root, String pkg, String[] ids, String[] labels) {
+    static final int ABSENT = -1, VISIBLE = 0, SELECTED = 1;
+
+    /** Bottom tab (found by id, else by label): ABSENT, VISIBLE (not selected) or SELECTED. */
+    static int tabState(AccessibilityNodeInfo root, String pkg, String[] ids, String[] labels) {
         AccessibilityNodeInfo n = ids == null ? null : byId(root, pkg, ids);
         if (n == null && labels != null) n = byLabel(root, labels, true);
-        if (n == null) return false;
-        if (n.isSelected()) return true;
+        if (n == null) return ABSENT;
+        if (n.isSelected()) return SELECTED;
         for (int i = 0; i < n.getChildCount(); i++) {
             AccessibilityNodeInfo c = n.getChild(i);
-            if (c != null && c.isSelected()) return true;
+            if (c != null && c.isSelected()) return SELECTED;
         }
         AccessibilityNodeInfo p = n.getParent();
         for (int i = 0; i < 2 && p != null; i++, p = p.getParent()) {
-            if (p.isClickable() && p.isSelected()) return true;
+            if (p.isClickable() && p.isSelected()) return SELECTED;
         }
-        return false;
+        return VISIBLE;
     }
 
     /** Clicks the node or its nearest clickable ancestor. */
