@@ -36,6 +36,12 @@ public final class GuardService extends AccessibilityService {
      * window after the app came to the front is treated as opened from a shared link.
      */
     private static final long LINK_WINDOW_MS = 5000;
+    /**
+     * After the app comes to the front (or a link opens a video) the player may first show the video that was
+     * there before and only then the new one. During this time the "first video" is not fixed yet,
+     * so that switch is not mistaken for a swipe.
+     */
+    private static final long SETTLE_MS = 2000;
     private static final int MAX_ERRORS = 3;
 
     // settings
@@ -53,6 +59,7 @@ public final class GuardService extends AccessibilityService {
     private long fgSince, periodSince;
     private final long[] used = new long[2], leftAt = new long[2], breakUntil = new long[2];
     private long nextAt, popupEnd, lastKick, lastGate, lastAct, enteredAt;
+    private long settleUntil;
     private boolean linkOpen;   // feed tab reached without tapping it (shared link): one video may be watched
     private boolean tabTapped;  // the user tapped the Reels/Shorts tab: leave it
     private final boolean[] clicksSeen = new boolean[2]; // this phone reports bottom-bar taps for the app
@@ -131,6 +138,7 @@ public final class GuardService extends AccessibilityService {
 
     private void loadState() {
         for (int a = 0; a < 2; a++) {
+            clicksSeen[a] |= st.getBoolean("clicks_" + Store.PFX[a], false);
             freeUntil[a] = st.getLong("free_until_" + Store.PFX[a], 0);
             freeTotal[a] = st.getLong("free_total_" + Store.PFX[a], 0);
             grantUntil[a] = st.getLong("grant_" + Store.PFX[a], 0);
@@ -235,6 +243,8 @@ public final class GuardService extends AccessibilityService {
         fg = a;
         fgSince = periodSince = enteredAt = now;
         linkOpen = tabTapped = false;
+        pageBase = 0;
+        settleUntil = now + SETTLE_MS;
         overlay.restore();
         watchAll(true);
     }
@@ -243,6 +253,7 @@ public final class GuardService extends AccessibilityService {
         int a = fg;
         if (a < 0) return;
         fg = -1;
+        pageBase = 0;
         usage[a] += Math.max(0, now - fgSince);
         used[a] += Math.max(0, now - periodSince);
         leftAt[a] = now;
@@ -399,8 +410,12 @@ public final class GuardService extends AccessibilityService {
 
     /** A tap in the app: remember taps on the Reels/Shorts tab. */
     private void onClick(int a, AccessibilityNodeInfo root, AccessibilityNodeInfo src) {
-        if (root == null || src == null || !Rules.inBottomBar(root, src)) return;
-        clicksSeen[a] = true;
+        if (root == null || src == null) return;
+        if (!clicksSeen[a]) { // this phone reports taps for the app: remember it for good
+            clicksSeen[a] = true;
+            st.edit().putBoolean("clicks_" + Store.PFX[a], true).apply();
+        }
+        if (!Rules.inBottomBar(root, src)) return;
         AccessibilityNodeInfo tab = a == IG
                 ? Rules.tab(root, Rules.IG, Rules.IG_REELS_TAB_ID, Rules.IG_REELS_TAB_LABEL)
                 : Rules.tab(root, Rules.YT, null, Rules.YT_SHORTS_TAB_LABEL);
@@ -423,7 +438,11 @@ public final class GuardService extends AccessibilityService {
         }
         if (state != Rules.SELECTED) return false;
         if (tabTapped) return true;
-        if (clicksSeen[a] || now - enteredAt < LINK_WINDOW_MS) linkOpen = true;
+        if (!linkOpen && (clicksSeen[a] || now - enteredAt < LINK_WINDOW_MS)) {
+            linkOpen = true;
+            pageBase = 0; // the video the link opened becomes the one that may be watched
+            settleUntil = now + SETTLE_MS;
+        }
         return !linkOpen;
     }
 
@@ -467,7 +486,7 @@ public final class GuardService extends AccessibilityService {
         if (pager == null) { pageBase = 0; return; }
         int key = Rules.pageKey(pager);
         if (key == 0) return;
-        if (pageBase == 0) { pageBase = key; return; }
+        if (pageBase == 0 || now < settleUntil) { pageBase = key; return; }
         if (key != pageBase && ready(now)) {
             pageBase = 0;
             performGlobalAction(GLOBAL_ACTION_BACK);
